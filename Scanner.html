@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>거래대금 순위 스캐너</title>
+<style>
+/* 바이낸스 USDT 무기한 선물 거래대금 구간 비교 스캐너
+   기준 구간 [A시간 전 ~ B시간 전] 을 비교 구간 길이(C시간)로 환산해 최근 C시간과 비교
+   모든 구간은 마감된 1시간봉만 사용 */
+:root{color-scheme:light dark;--bg:light-dark(#f6f7f9,#0e1116);--card:light-dark(#fff,#171b22);--ink:light-dark(#121418,#e8eaee);--mut:light-dark(#646b76,#8d95a1);--line:light-dark(#e3e6ea,#262c36);--acc:#f0b90b;--up:#0ecb81;--dn:#f6465d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow-x:clip}
+.wrap{max-width:860px;margin:0 auto;padding:16px max(3vw,12px) 60px}
+h1{font-size:20px;margin:4px 0 12px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0}
+.row .lb{width:72px;color:var(--mut);font-size:14px}
+input[type=number]{width:72px;font-size:16px;padding:9px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);text-align:center}
+.unit{color:var(--mut);font-size:14px}
+button{font:inherit;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;padding:9px 12px;min-height:40px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+#go{background:var(--acc);color:#111;border-color:var(--acc);font-weight:700;flex:1;min-height:46px;font-size:16px}
+#go:disabled{opacity:.5}
+.presets button{font-size:13px;padding:7px 10px;min-height:36px}
+details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:4px 0}
+.opt input[type=number]{width:64px;padding:7px 6px}
+label.ck{display:flex;align-items:center;gap:6px;font-size:14px}
+label.ck input{width:18px;height:18px}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:10px}
+.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+#msg{font-size:13px;color:var(--mut);margin-top:6px;min-height:18px}
+#msg.err{color:var(--dn)}
+.hd{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:18px 0 8px}
+.hd h2{font-size:16px;margin:0}
+.win{font-size:13px;color:var(--mut)}
+select{font:inherit;font-size:14px;padding:7px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.it{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:6px}
+.it .t{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.it .s{font-weight:700;font-size:16px}
+.it .r{font-variant-numeric:tabular-nums;font-size:14px;white-space:nowrap}
+.it .m{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mut);margin-top:4px;font-variant-numeric:tabular-nums}
+.it .m b{color:var(--ink);font-weight:600}
+.tag{font-size:11px;padding:1px 6px;border-radius:5px;border:1px solid var(--line);color:var(--mut);margin-left:4px;font-weight:400}
+.tag.rep{border-color:var(--acc);color:var(--acc)}
+.tag.q{border-color:var(--up);color:var(--up)}
+.up{color:var(--up)!important}.dn{color:var(--dn)!important}
+.empty{color:var(--mut);font-size:14px;padding:10px 2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>거래대금 순위 스캐너</h1>
+
+<div class="box">
+  <div class="row"><span class="lb">기준 구간</span>
+    <input id="a" type="number" inputmode="numeric" min="2" max="1500" value="48"><span class="unit">시간 전 ~</span>
+    <input id="b" type="number" inputmode="numeric" min="0" max="1499" value="24"><span class="unit">시간 전</span></div>
+  <div class="row"><span class="lb">비교 구간</span>
+    <input id="c" type="number" inputmode="numeric" min="1" max="1500" value="24"><span class="unit">시간 전 ~ 지금</span></div>
+  <div class="row presets">
+    <button data-p="48,24,24">일봉 (48~24 / 24)</button>
+    <button data-p="28,4,4">4시간 (28~4 / 4)</button>
+    <button data-p="25,1,1">1시간 (25~1 / 1)</button>
+  </div>
+  <details class="opt">
+    <summary>조건 설정</summary>
+    <div class="row"><span class="unit">기준 상위</span><input id="cut" type="number" value="200"><span class="unit">위 안은 순위</span><input id="step" type="number" value="30"><span class="unit">계단 이상 상승</span></div>
+    <div class="row"><span class="unit">그 밖은 거래대금</span><input id="mult" type="number" step="0.1" value="2.0"><span class="unit">배 이상</span></div>
+    <div class="row"><span class="unit">돌파 기준</span><input id="brk" type="number" value="100"><span class="unit">위</span></div>
+  </details>
+  <div class="row" style="margin-top:10px"><button id="go">스캔</button></div>
+  <div class="bar"><i id="pg"></i></div>
+  <div id="msg">마감된 1시간봉만 씁니다. 진행 중인 봉은 빠집니다.</div>
+</div>
+
+<div id="res" hidden>
+  <div class="box">
+    <div class="row"><label class="ck"><input id="fq" type="checkbox"> 조용한 것만: 등락 ±</label><input id="fqv" type="number" step="0.5" value="3" style="width:60px"><span class="unit">% 이내</span></div>
+    <div class="row"><label class="ck"><input id="fn" type="checkbox"> 펀딩 음수 제외</label></div>
+    <div class="row"><span class="unit">정렬</span>
+      <select id="sort"><option value="rk">순위 상승</option><option value="x">거래대금 배수</option><option value="q">조용함 점수 (배수 ÷ |등락|)</option></select>
+      <button id="cp">텍스트 복사</button></div>
+  </div>
+  <div class="hd"><h2 id="h1"></h2><span class="win" id="w"></span></div>
+  <div id="list"></div>
+  <div class="hd"><h2 id="h2"></h2></div>
+  <div id="list2"></div>
+</div>
+</div>
+
+<script>
+{
+const API='https://fapi.binance.com', H=3600e3, HK='vsScanHist';
+const $=s=>document.querySelector(s);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let R=null; // 마지막 결과
+
+for(const b of document.querySelectorAll('[data-p]'))b.onclick=()=>{const[a,bb,c]=b.dataset.p.split(',');$('#a').value=a;$('#b').value=bb;$('#c').value=c};
+try{const s=JSON.parse(localStorage.getItem('vsScanIn')||'null');if(s){$('#a').value=s.a;$('#b').value=s.b;$('#c').value=s.c}}catch(e){}
+
+async function getJSON(url){
+  for(let i=0;i<5;i++){
+    let r;
+    try{r=await fetch(url)}catch(e){if(i===4)throw new Error('NET');await sleep(800*(i+1));continue}
+    if(r.status===429||r.status===418){await sleep((+r.headers.get('Retry-After')||10)*1000);continue}
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    return r.json();
+  }
+  throw new Error('RETRY');
+}
+async function pool(items,n,fn){let i=0;await Promise.all(Array.from({length:n},async()=>{while(i<items.length){const it=items[i++];try{await fn(it)}catch(e){if(e.message==='NET')throw e}}}))}
+const kst=t=>{const d=new Date(t+9*H);return`${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')} ${String(d.getUTCHours()).padStart(2,'0')}:00`};
+const fmtF=f=>f==null?'-':(+(f*100).toFixed(4))+'%';
+const fmtX=x=>x>=100?x.toFixed(0):x>=10?x.toFixed(1):x.toFixed(2);
+const short=s=>s.replace(/USDT$/,'');
+
+$('#go').onclick=async()=>{
+  const A=parseInt($('#a').value),B=parseInt($('#b').value),C=parseInt($('#c').value);
+  const msg=$('#msg');msg.className='';
+  if(!(A>B&&B>=0&&C>=1&&A<=1500&&C<=1500)){msg.className='err';msg.textContent='기준 시작은 끝보다 커야 하고, 모든 값은 0~1500 사이 정수여야 합니다.';return}
+  try{localStorage.setItem('vsScanIn',JSON.stringify({a:A,b:B,c:C}))}catch(e){}
+  const go=$('#go');go.disabled=true;$('#pg').style.width='0';
+  const cur=Math.floor(Date.now()/H)*H, N=Math.max(A,C);
+  try{
+    msg.textContent='코인 목록과 펀딩 불러오는 중…';
+    const [info,prem]=await Promise.all([getJSON(API+'/fapi/v1/exchangeInfo'),getJSON(API+'/fapi/v1/premiumIndex')]);
+    const fund={};for(const p of prem)fund[p.symbol]=+p.lastFundingRate;
+    const syms=info.symbols.filter(s=>s.contractType==='PERPETUAL'&&s.quoteAsset==='USDT'&&s.status==='TRADING').map(s=>s.symbol);
+    const rows=[];let done=0;
+    await pool(syms,8,async sym=>{
+      const k=await getJSON(`${API}/fapi/v1/klines?symbol=${sym}&interval=1h&endTime=${cur-1}&limit=${N}`);
+      done++;$('#pg').style.width=(done/syms.length*100)+'%';msg.textContent=`캔들 받는 중 ${done} / ${syms.length}`;
+      if(k.length<N||+k[k.length-1][0]!==cur-H)return; // 상장 기간 부족 또는 데이터 누락
+      const q=k.map(x=>+x[7]);let base=0,cmp=0;
+      for(let i=N-A;i<N-B;i++)base+=q[i];
+      for(let i=N-C;i<N;i++)cmp+=q[i];
+      if(base<=0)return;
+      const o=+k[N-C][1],c=+k[N-1][4];
+      rows.push({s:sym,base,cmp,chg:(c/o-1)*100,f:fund[sym]});
+    });
+    const byB=[...rows].sort((x,y)=>y.base-x.base);byB.forEach((r,i)=>r.rb=i+1);
+    const byC=[...rows].sort((x,y)=>y.cmp-x.cmp);byC.forEach((r,i)=>r.rc=i+1);
+    for(const r of rows){r.x=r.cmp/(r.base/(A-B)*C);r.up=r.rb-r.rc;r.q=r.x/Math.max(Math.abs(r.chg),0.5)}
+    // 연속 출현: 이전 실행들(48시간 이내) 적중 목록과 비교
+    let hist=[];try{hist=JSON.parse(localStorage.getItem(HK)||'[]')}catch(e){}
+    hist=hist.filter(h=>Date.now()-h.t<48*H);
+    R={A,B,C,cur,rows,n:syms.length,hist,at:Date.now()};
+    render(true);
+    msg.textContent=`${rows.length}개 코인 비교 완료 · ${new Date(Date.now()+9*H).toISOString().slice(11,16)} 실행`;
+  }catch(e){
+    msg.className='err';
+    msg.textContent=e.message==='NET'?'바이낸스에 연결하지 못했습니다. 회사 와이파이라면 막혔을 수 있으니 모바일 데이터로 다시 해보세요.':'오류: '+e.message+' · 잠시 뒤 다시 눌러 주세요.';
+  }finally{go.disabled=false}
+};
+
+function hits(){
+  const cut=+$('#cut').value||200,step=+$('#step').value||30,mult=+$('#mult').value||2;
+  return R.rows.filter(r=>r.rb<=cut?r.up>=step:r.x>=mult).map(r=>({...r,tag:r.rb<=cut?'계단':'배수'}));
+}
+function view(list){
+  let v=list;
+  if($('#fq').checked){const lim=+$('#fqv').value||3;v=v.filter(r=>Math.abs(r.chg)<=lim)}
+  if($('#fn').checked)v=v.filter(r=>r.f==null||r.f>=0);
+  const k=$('#sort').value;
+  return v.sort((a,b)=>k==='x'?b.x-a.x:k==='q'?b.q-a.q:b.up-a.up);
+}
+function rep(sym){return R.hist.filter(h=>h.syms.includes(sym)).length}
+function card(r,brk){
+  const n=rep(r.s), qy=Math.abs(r.chg)<=2&&r.x>=2&&(r.f==null||r.f>=0);
+  return`<div class="it"><div class="t"><span class="s">${esc(short(r.s))}${n?`<span class="tag rep">연속 ${n+1}회</span>`:''}${qy?'<span class="tag q">조용</span>':''}${brk?'':`<span class="tag">${r.tag}</span>`}</span>
+  <span class="r">${r.rb}위 → <b>${r.rc}위</b> <span class="up">(+${r.up})</span></span></div>
+  <div class="m"><span>배수 <b>${fmtX(r.x)}배</b></span><span>등락 <b class="${r.chg>=0?'up':'dn'}">${r.chg>=0?'+':''}${r.chg.toFixed(2)}%</b></span><span>펀딩 <b class="${r.f<0?'dn':''}">${fmtF(r.f)}</b></span></div></div>`;
+}
+function render(save){
+  if(!R)return;
+  const h=hits(),brkN=+$('#brk').value||100;
+  const v=view(h);
+  const bk=view(R.rows.filter(r=>r.rb>brkN&&r.rc<=brkN));
+  $('#res').hidden=false;
+  $('#h1').textContent=`조건 통과 ${v.length}개`+(v.length!==h.length?` (전체 ${h.length})`:'');
+  $('#w').textContent=`기준 ${kst(R.cur-R.A*H)} ~ ${kst(R.cur-R.B*H)} · 비교 ${kst(R.cur-R.C*H)} ~ ${kst(R.cur)}`;
+  $('#list').innerHTML=v.length?v.map(r=>card(r,false)).join(''):'<div class="empty">조건에 맞는 코인이 없습니다.</div>';
+  $('#h2').textContent=`★ ${brkN}위 돌파 ${bk.length}개`;
+  $('#list2').innerHTML=bk.length?bk.map(r=>card(r,true)).join(''):'<div class="empty">없음</div>';
+  if(save){
+    try{const all=JSON.parse(localStorage.getItem(HK)||'[]').filter(x=>Date.now()-x.t<48*H);all.push({t:R.at,syms:h.map(r=>r.s)});localStorage.setItem(HK,JSON.stringify(all.slice(-30)))}catch(e){}
+  }
+}
+for(const id of['#fq','#fqv','#fn','#sort','#cut','#step','#mult','#brk'])$(id).addEventListener('input',()=>render(false));
+
+$('#cp').onclick=async()=>{
+  if(!R)return;
+  const ln=r=>`${r.s} | ${r.rb}위 → ${r.rc}위 (+${r.up}) | ${fmtX(r.x)}배 | ${r.chg.toFixed(2)}% | ${fmtF(r.f)}`;
+  const brkN=+$('#brk').value||100;
+  const t=[`===== ${kst(R.at)} | 기준 ${R.A}~${R.B}시간 전 vs 최근 ${R.C}시간 (마감봉) =====`,
+    `기준 ${kst(R.cur-R.A*H)}~${kst(R.cur-R.B*H)} / 비교 ${kst(R.cur-R.C*H)}~${kst(R.cur)}`,
+    '코인 | 기준순위 → 지금순위 (상승) | 거래대금 배수 | 등락 | 펀딩 | 조건',
+    ...view(hits()).map(r=>ln(r)+' | '+r.tag+(rep(r.s)?` | 연속${rep(r.s)+1}`:'')),'',
+    `===== ★ ${brkN}위 돌파 =====`,...view(R.rows.filter(r=>r.rb>brkN&&r.rc<=brkN)).map(ln)].join('\n');
+  try{await navigator.clipboard.writeText(t);$('#cp').textContent='복사됨'}catch(e){$('#cp').textContent='복사 실패'}
+  setTimeout(()=>$('#cp').textContent='텍스트 복사',1500);
+};
+}
+</script>
+</body>
+</html>
