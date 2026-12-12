@@ -72,6 +72,7 @@ select{font:inherit;font-size:14px;padding:7px;border-radius:8px;border:1px soli
     <div class="row"><span class="unit">돌파 기준</span><input id="brk" type="number" value="100"><span class="unit">위</span></div>
   </details>
   <div class="row" style="margin-top:10px"><button id="go">스캔</button></div>
+  <div class="row"><button id="clr" style="font-size:13px;min-height:36px;padding:7px 10px">연속 카운트 초기화</button><span class="unit" id="hc"></span></div>
   <div class="bar"><i id="pg"></i></div>
   <div id="msg">마감된 1시간봉만 씁니다. 진행 중인 봉은 빠집니다.</div>
 </div>
@@ -169,6 +170,18 @@ function view(list){
   return v.sort((a,b)=>k==='x'?b.x-a.x:k==='q'?b.q-a.q:b.up-a.up);
 }
 function rep(sym){return R.hist.filter(h=>h.syms.includes(sym)).length}
+function histN(){try{return JSON.parse(localStorage.getItem(HK)||'[]').filter(x=>Date.now()-x.t<48*H).length}catch(e){return 0}}
+function showHC(){$('#hc').textContent=`저장된 스캔 기록 ${histN()}개`}
+let clrArm=0;
+$('#clr').onclick=()=>{
+  if(!clrArm){clrArm=setTimeout(()=>{clrArm=0;$('#clr').textContent='연속 카운트 초기화'},3000);$('#clr').textContent='한 번 더 누르면 초기화';return}
+  clearTimeout(clrArm);clrArm=0;
+  try{localStorage.removeItem(HK)}catch(e){}
+  if(R){R.hist=[];render(false)}
+  $('#clr').textContent='초기화됨';showHC();
+  setTimeout(()=>$('#clr').textContent='연속 카운트 초기화',1500);
+};
+showHC();
 function card(r,brk){
   const n=rep(r.s), qy=Math.abs(r.chg)<=2&&r.x>=2&&(r.f==null||r.f>=0);
   return`<div class="it"><div class="t"><span class="s">${esc(short(r.s))}${n?`<span class="tag rep">연속 ${n+1}회</span>`:''}${qy?'<span class="tag q">조용</span>':''}${brk?'':`<span class="tag">${r.tag}</span>`}</span>
@@ -188,6 +201,7 @@ function render(save){
   $('#list2').innerHTML=bk.length?bk.map(r=>card(r,true)).join(''):'<div class="empty">없음</div>';
   if(save){
     try{const all=JSON.parse(localStorage.getItem(HK)||'[]').filter(x=>Date.now()-x.t<48*H);all.push({t:R.at,syms:h.map(r=>r.s)});localStorage.setItem(HK,JSON.stringify(all.slice(-30)))}catch(e){}
+    showHC();
   }
 }
 for(const id of['#fq','#fqv','#fn','#sort','#cut','#step','#mult','#brk'])$(id).addEventListener('input',()=>render(false));
